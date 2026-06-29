@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+outbound_email.txt
+outbound_payload.json
+
+# OS noise
+.DS_Store
