@@ -16,8 +16,8 @@ from notify import write_failure_notice, write_outputs
 
 logger = get_logger(__name__)
 
-# Cheap orchestrator. nano is reliable at sequencing two tool calls. If its
-# tool-calling ever looks flaky, switch this one string to "gpt-5-mini".
+# We can use nano here. since we are only sequencing two tool calls. If its
+# this isnt reliable, we can switch this one string to "gpt-5-mini".
 ORCHESTRATOR_MODEL = "gpt-5-nano"
 
 
@@ -88,7 +88,7 @@ def build_agent() -> Agent[AppContext]:
     return Agent[AppContext](
         name="Invoice Intake",
         model=ORCHESTRATOR_MODEL,
-        # Routing only — keep reasoning cheap. Typed Reasoning object (not a raw dict).
+        # Routing only. keep reasoning cost low.
         model_settings=ModelSettings(reasoning=Reasoning(effort="low")),
         instructions=(
             "You process exactly one invoice. "
