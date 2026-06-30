@@ -5,9 +5,12 @@
 # cache
 __pycache__/
 
-# data
-outbound_email.txt
-outbound_payload.json
+# generated outputs (keep the folder, ignore its contents)
+data/output/*
+!data/output/.gitkeep
+# legacy: outputs used to land in repo root
+/outbound_email.txt
+/outbound_payload.json
 
 # OS noise
 .DS_Store

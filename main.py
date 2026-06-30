@@ -3,20 +3,23 @@
     uv run python main.py --email ./data/input/Email.json
 
 Parses the email, derives the PDF attachment path, builds the run context, runs
-the agent (capped at 5 turns), and prints the agent's final report.
+the agent (capped at 5 turns), and prints the agent's final report. Outputs are
+written to --out (default ./data/output).
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import sys
 
 from dotenv import load_dotenv
 
 from agent import build_agent
+from config import get_logger, setup_logging
 from extraction import derive_pdf_path
 from models import AppContext
+
+logger = get_logger("invoice_agent")
 
 
 def parse_args() -> argparse.Namespace:
@@ -31,28 +34,40 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional explicit PDF path. If omitted, derived from the email's attachment.",
     )
+    parser.add_argument(
+        "--out",
+        default="./data/output",
+        help="Directory for output files (default: ./data/output)",
+    )
+    parser.add_argument(
+        "-v", "--verbose", action="store_true", help="Enable DEBUG logging."
+    )
     return parser.parse_args()
 
 
 def main() -> int:
+    args = parse_args()
+    setup_logging(args.verbose)
+
     load_dotenv()  # load OPENAI_API_KEY from .env
 
     if not os.getenv("OPENAI_API_KEY"):
-        print("ERROR: OPENAI_API_KEY is not set. Add it to a .env file.", file=sys.stderr)
+        logger.error("OPENAI_API_KEY is not set. Add it to a .env file.")
         return 2
 
-    args = parse_args()
-
     if not os.path.exists(args.email):
-        print(f"ERROR: email file not found: {args.email}", file=sys.stderr)
+        logger.error("Email file not found: %s", args.email)
         return 2
 
     # Derive the attachment path from the email unless one was passed explicitly.
     try:
         pdf_path = args.pdf or derive_pdf_path(args.email)
     except Exception as exc:
-        print(f"ERROR: could not resolve PDF attachment: {exc}", file=sys.stderr)
+        logger.error("Could not resolve PDF attachment: %s", exc)
         return 2
+
+    logger.info("Starting invoice intake — email=%s pdf=%s out=%s",
+                args.email, pdf_path, args.out)
 
     # Imported lazily so syntax/CLI errors don't require the agents SDK.
     from agents import Runner
@@ -61,9 +76,10 @@ def main() -> int:
     result = Runner.run_sync(
         agent,
         "Process the invoice from the provided email and PDF.",
-        context=AppContext(email_path=args.email, pdf_path=pdf_path),
+        context=AppContext(email_path=args.email, pdf_path=pdf_path, output_dir=args.out),
         max_turns=5,
     )
+    logger.info("Run complete.")
     print(result.final_output)
     return 0
 

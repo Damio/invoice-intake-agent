@@ -4,8 +4,11 @@ Cost rules baked in:
   - Text layer is FREE (PyMuPDF, no API). Sent as cheap text tokens.
   - Only EMBEDDED images are sent to the model, never full-page renders.
   - PAGE_CAP guards a 50-page PDF: we only look at the first few pages.
-  - Exactly ONE structured-output call (gpt-5-mini, vision). Structured output
-    means we don't pay for reformatting retries.
+  - ONE structured-output call (gpt-5-mini, vision) on the happy path. Structured
+    output means we don't pay for reformatting retries.
+  - At most ONE extra targeted call, and only on the failure path: if the invoice
+    number (the business-critical field) is missing, we re-ask for just that field
+    from the image(s). Never fires when the first pass already found it.
 """
 
 from __future__ import annotations
@@ -16,8 +19,12 @@ import os
 
 import pymupdf  # pymupdf
 from openai import OpenAI
+from pydantic import BaseModel
 
+from config import get_logger
 from models import InvoiceData
+
+logger = get_logger(__name__)
 
 # Only the first few pages are inspected. This is the answer to "what if it's
 # 50 pages?" -> bump this constant. One-line change.
@@ -150,7 +157,67 @@ def parse_pdf(pdf_path: str) -> tuple[str, list[bytes]]:
     finally:
         doc.close()
 
-    return "\n".join(text_parts), images
+    text_layer = "\n".join(text_parts)
+    logger.info(
+        "Parsed PDF: %d page(s) read (cap %d), %d embedded image(s), %d text chars",
+        page_count,
+        PAGE_CAP,
+        len(images),
+        len(text_layer),
+    )
+    return text_layer, images
+
+
+def _image_blocks(images: list[bytes]) -> list[dict]:
+    blocks: list[dict] = []
+    for png_bytes in images:
+        b64 = base64.b64encode(png_bytes).decode("ascii")
+        blocks.append(
+            {"type": "input_image", "image_url": f"data:image/png;base64,{b64}"}
+        )
+    return blocks
+
+
+class _InvoiceNumberOnly(BaseModel):
+    """Tiny schema for the targeted fallback — just the one business-critical field."""
+
+    invoice_number: str | None = None
+
+
+def reask_invoice_number(images: list[bytes]) -> str | None:
+    """Failure-path ONLY: one cheap, narrow gpt-5-mini call for just the invoice number.
+
+    Fires solely when the main extraction returned no invoice_number AND we have
+    image(s) to read. Sends only the images + a one-line instruction (no text layer),
+    so it's the cheapest possible recovery. Never runs on the happy path.
+    """
+    content: list[dict] = [
+        {
+            "type": "input_text",
+            "text": (
+                "Find ONLY the invoice number on this invoice. It is often inside an "
+                "image/summary block (e.g. next to a label like 'Invoice Number'). "
+                "Return just the invoice number string, or null if you truly cannot "
+                "find one."
+            ),
+        }
+    ]
+    content.extend(_image_blocks(images))
+
+    try:
+        client = _client_singleton()
+        response = client.responses.parse(
+            model=EXTRACTION_MODEL,
+            input=[{"role": "user", "content": content}],
+            text_format=_InvoiceNumberOnly,
+            # bigger model. Same gpt-5-mini, harder thinking, failure-path only.
+            reasoning={"effort": "high"},
+        )
+        parsed = response.output_parsed
+        return parsed.invoice_number if parsed else None
+    except Exception:
+        # A failed recovery should not crash the run; we'll just keep the warning.
+        return None
 
 
 def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> InvoiceData:
@@ -178,15 +245,13 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
         }
     ]
 
-    for png_bytes in images:
-        b64 = base64.b64encode(png_bytes).decode("ascii")
-        content.append(
-            {
-                "type": "input_image",
-                "image_url": f"data:image/png;base64,{b64}",
-            }
-        )
+    content.extend(_image_blocks(images))
 
+    logger.info(
+        "Calling %s (vision) — 1 text block + %d image(s), effort=low",
+        EXTRACTION_MODEL,
+        len(images),
+    )
     client = _client_singleton()
     response = client.responses.parse(
         model=EXTRACTION_MODEL,
@@ -205,7 +270,27 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
             extraction_warnings=["model returned no parsed output"]
         )
 
-    # Belt-and-suspenders business rule: invoice_number is business-required.
+    # Business rule: invoice_number is the one field that really matters. If the
+    # main pass missed it but we have image(s) to read, spend a targeted
+    # call to recover it. This never fires on the happy path.
+    if not data.invoice_number and images:
+        logger.warning(
+            "invoice_number missing from main pass — firing targeted fallback "
+            "(%s, effort=high, %d image(s))",
+            EXTRACTION_MODEL,
+            len(images),
+        )
+        recovered = reask_invoice_number(images)
+        if recovered:
+            data.invoice_number = recovered
+            data.extraction_warnings.append(
+                "invoice_number recovered via fallback call, verify"
+            )
+            logger.info("Fallback recovered invoice_number=%s", recovered)
+        else:
+            logger.warning("Fallback could not recover invoice_number")
+
+    # Still missing after the fallback (or no images to read): warn loudly.
     if not data.invoice_number:
         data.extraction_warnings.append(
             "invoice_number missing after extraction — verify manually"

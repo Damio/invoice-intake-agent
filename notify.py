@@ -1,6 +1,7 @@
 """Tool 2's helpers: read extracted data, write the two Customer Service deliverables.
 
-No model call happens here. Pure formatting + file writes.
+No model call happens here. Pure formatting + file writes. Output files are written
+into a configurable directory (default ./data/output), created if missing.
 """
 
 from __future__ import annotations
@@ -8,10 +9,14 @@ from __future__ import annotations
 import json
 import os
 
+from config import get_logger
 from models import AppContext, InvoiceData
+
+logger = get_logger(__name__)
 
 OUTBOUND_TEXT = "outbound_email.txt"
 OUTBOUND_JSON = "outbound_payload.json"
+DEFAULT_OUTPUT_DIR = "./data/output"
 
 
 def _fmt(value) -> str:
@@ -106,26 +111,34 @@ def build_failure_notice(ctx: AppContext, reason: str) -> str:
     )
 
 
-def _out_path(filename: str) -> str:
-    """Write outputs into the current working directory (repo root by default)."""
-    return os.path.join(os.getcwd(), filename)
+def _resolve_dir(output_dir: str | None) -> str:
+    """Resolve and ensure the output directory exists."""
+    out_dir = output_dir or DEFAULT_OUTPUT_DIR
+    os.makedirs(out_dir, exist_ok=True)
+    return out_dir
 
 
-def write_outputs(data: InvoiceData) -> tuple[str, str]:
+def write_outputs(data: InvoiceData, output_dir: str | None = None) -> tuple[str, str]:
+    out_dir = _resolve_dir(output_dir)
     summary = build_human_summary(data)
-    text_path = _out_path(OUTBOUND_TEXT)
-    json_path = _out_path(OUTBOUND_JSON)
+    text_path = os.path.join(out_dir, OUTBOUND_TEXT)
+    json_path = os.path.join(out_dir, OUTBOUND_JSON)
 
     with open(text_path, "w", encoding="utf-8") as fh:
         fh.write(summary)
+    logger.info("Wrote human summary -> %s", text_path)
+
     with open(json_path, "w", encoding="utf-8") as fh:
         json.dump(data.model_dump(), fh, indent=2, ensure_ascii=False)
+    logger.info("Wrote JSON payload -> %s", json_path)
 
     return text_path, json_path
 
 
-def write_failure_notice(ctx: AppContext, reason: str) -> str:
-    text_path = _out_path(OUTBOUND_TEXT)
+def write_failure_notice(ctx: AppContext, reason: str, output_dir: str | None = None) -> str:
+    out_dir = _resolve_dir(output_dir)
+    text_path = os.path.join(out_dir, OUTBOUND_TEXT)
     with open(text_path, "w", encoding="utf-8") as fh:
         fh.write(build_failure_notice(ctx, reason))
+    logger.warning("Wrote failure notice -> %s (reason: %s)", text_path, reason)
     return text_path

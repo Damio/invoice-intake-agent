@@ -7,10 +7,14 @@ reasons about the success/failure branch. All real work lives inside the tools.
 from __future__ import annotations
 
 from agents import Agent, ModelSettings, RunContextWrapper, function_tool
+from openai.types.shared import Reasoning
 
+from config import get_logger
 from extraction import load_email, parse_pdf, run_extraction
 from models import AppContext
 from notify import write_failure_notice, write_outputs
+
+logger = get_logger(__name__)
 
 # Cheap orchestrator. nano is reliable at sequencing two tool calls. If its
 # tool-calling ever looks flaky, switch this one string to "gpt-5-mini".
@@ -25,6 +29,7 @@ def extract_invoice(wrapper: RunContextWrapper[AppContext]) -> str:
     context (never round-tripped through the model) so we pay for it once.
     """
     ctx = wrapper.context
+    logger.info("Tool: extract_invoice — email=%s pdf=%s", ctx.email_path, ctx.pdf_path)
 
     # Validate inputs BEFORE spending any tokens — a missing file costs $0.
     try:
@@ -32,6 +37,7 @@ def extract_invoice(wrapper: RunContextWrapper[AppContext]) -> str:
         text_layer, images = parse_pdf(ctx.pdf_path)
     except Exception as exc:
         ctx.error = f"input/parse error: {exc}"
+        logger.error("Input/parse failed: %s", exc)
         return f"ERROR: could not read inputs ({exc}). Notify Customer Service of the failure."
 
     # The single vision+text extraction call.
@@ -39,6 +45,7 @@ def extract_invoice(wrapper: RunContextWrapper[AppContext]) -> str:
         data = run_extraction(email_text, text_layer, images)
     except Exception as exc:
         ctx.error = f"extraction error: {exc}"
+        logger.error("Extraction failed: %s", exc)
         return f"ERROR: extraction failed ({exc}). Notify Customer Service of the failure."
 
     if not images and not data.invoice_number:
@@ -47,6 +54,13 @@ def extract_invoice(wrapper: RunContextWrapper[AppContext]) -> str:
         )
 
     ctx.invoice = data
+    logger.info(
+        "extract_invoice done — invoice=%s vendor=%s line_items=%d warnings=%d",
+        data.invoice_number or "?",
+        data.vendor_name or "unknown",
+        len(data.line_items),
+        len(data.extraction_warnings),
+    )
     return (
         f"Extracted invoice {data.invoice_number or '?'} from "
         f"{data.vendor_name or 'unknown vendor'} with {len(data.line_items)} line items."
@@ -60,12 +74,13 @@ def notify_customer_service(wrapper: RunContextWrapper[AppContext]) -> str:
     On extraction failure, writes a failure notice instead — CS always hears back.
     """
     ctx = wrapper.context
+    logger.info("Tool: notify_customer_service — output_dir=%s", ctx.output_dir)
 
     if ctx.invoice is None:
-        path = write_failure_notice(ctx, ctx.error or "unknown error")
+        path = write_failure_notice(ctx, ctx.error or "unknown error", ctx.output_dir)
         return f"Extraction failed; wrote failure notice to {path}."
 
-    text_path, json_path = write_outputs(ctx.invoice)
+    text_path, json_path = write_outputs(ctx.invoice, ctx.output_dir)
     return f"Wrote {text_path} and {json_path}."
 
 
@@ -73,8 +88,8 @@ def build_agent() -> Agent[AppContext]:
     return Agent[AppContext](
         name="Invoice Intake",
         model=ORCHESTRATOR_MODEL,
-        # Routing only — keep reasoning cheap.
-        model_settings=ModelSettings(reasoning={"effort": "low"}),
+        # Routing only — keep reasoning cheap. Typed Reasoning object (not a raw dict).
+        model_settings=ModelSettings(reasoning=Reasoning(effort="low")),
         instructions=(
             "You process exactly one invoice. "
             "Step 1: call extract_invoice. "
