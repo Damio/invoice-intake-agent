@@ -14,7 +14,7 @@ import base64
 import json
 import os
 
-import fitz  # PyMuPDF
+import pymupdf  # pymupdf
 from openai import OpenAI
 
 from models import InvoiceData
@@ -124,7 +124,7 @@ def parse_pdf(pdf_path: str) -> tuple[str, list[bytes]]:
     text_parts: list[str] = []
     images: list[bytes] = []
 
-    doc = fitz.open(pdf_path)
+    doc = pymupdf.open(pdf_path)
     try:
         page_count = min(doc.page_count, PAGE_CAP)
         for page_index in range(page_count):
@@ -136,12 +136,12 @@ def parse_pdf(pdf_path: str) -> tuple[str, list[bytes]]:
                     break
                 xref = img[0]
                 try:
-                    pix = fitz.Pixmap(doc, xref)
+                    pix = pymupdf.Pixmap(doc, xref)
                     # Normalize to RGB PNG (drop alpha / CMYK the API can't read).
                     if pix.n - pix.alpha >= 4:  # CMYK or similar
-                        pix = fitz.Pixmap(fitz.csRGB, pix)
+                        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                     elif pix.alpha:
-                        pix = fitz.Pixmap(fitz.csRGB, pix)
+                        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                     images.append(pix.tobytes("png"))
                     pix = None
                 except Exception:

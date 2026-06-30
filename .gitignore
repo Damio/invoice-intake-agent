@@ -1,6 +1,11 @@
+# credentials
 .env
 .venv/
+
+# cache
 __pycache__/
+
+# data
 outbound_email.txt
 outbound_payload.json
 
