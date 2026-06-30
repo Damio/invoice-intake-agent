@@ -101,10 +101,16 @@ than the Agents SDK's run-level usage.
 
 ## Tests
 
-Offline unit tests (the model call is mocked, so they cost nothing to run) cover the
-three decision branches around the business-critical invoice number: found on the
-first pass (no fallback), missing-with-images (fallback recovers it), and
-missing-without-images (warns, no fallback).
+Offline unit tests (the model call is mocked, so they cost nothing to run) cover:
+
+- the three decision branches around the business-critical invoice number —
+  found on the first pass (no fallback), missing-with-images (fallback recovers it),
+  missing-without-images (warns, no fallback);
+- input validation — missing or malformed email, missing PDF attachment, missing PDF
+  file — each raising a clean, specific error;
+- the graceful-failure path — a failure notice is written when extraction can't complete;
+- CLI guards — `main()` exits with code 2 (no crash, no model call) when the email file
+  or API key is missing.
 
 ```bash
 uv sync          # installs the dev group (pytest)
