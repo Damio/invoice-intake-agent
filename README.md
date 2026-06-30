@@ -27,35 +27,16 @@ told about the failure — that branch is why this is an agent and not a script.
 ## Flow
 
 ```mermaid
-flowchart TD
-    A([main.py<br/>parse --email, derive PDF path]) --> B["Runner.run_sync<br/>AppContext(paths, output_dir)<br/>max_turns=5"]
-    B --> AG{{"Agent: Invoice Intake<br/>model = gpt-5-nano<br/>cheap orchestrator"}}
-
-    AG -->|step 1| T1["tool: extract_invoice"]
-    subgraph EXTRACT [extraction.py]
-        P["parse_pdf — PyMuPDF<br/>text layer (free) + embedded images<br/>PAGE_CAP=3, MAX_IMAGES=4"]
-        M["run_extraction<br/>ONE gpt-5-mini vision call<br/>structured output → InvoiceData<br/>effort = low"]
-        Q{"invoice_number<br/>found?"}
-        F["reask_invoice_number<br/>gpt-5-mini, images only<br/>effort = high — failure path only"]
-        P --> M --> Q
-        Q -->|no, images exist| F
-        Q -->|yes| OK[InvoiceData ready]
-        F --> OK
-    end
-    T1 --> EXTRACT
-    EXTRACT -->|store in local context| CTX[(AppContext.invoice)]
-
-    AG -->|step 2| T2["tool: notify_customer_service"]
-    CTX --> T2
-    T2 --> D{invoice present?}
-    D -->|yes| OUT["write_outputs →<br/>data/output/outbound_email.txt<br/>data/output/outbound_payload.json"]
-    D -->|no| FAIL["write_failure_notice →<br/>data/output/outbound_email.txt"]
-    OUT --> Z([done])
-    FAIL --> Z
+flowchart LR
+    A([Email + PDF]) --> B{{Agent}}
+    B --> C[Extract invoice<br/>vision model]
+    C --> D[Notify<br/>Customer Service]
+    D --> E([Summary + JSON])
 ```
 
-> The extracted JSON is passed between tools via local context, never round-tripped
-> through the model — so we pay for it once.
+The agent runs two steps — extract, then notify. Notify always runs, so Customer
+Service is told even when extraction fails. The extracted data is passed between the
+two steps locally, so the model only reads it once.
 
 ## Setup
 
@@ -91,6 +72,7 @@ Progress is logged to the console, e.g.:
 10:14:53 INFO    invoice_intake_agent: Starting invoice intake — email=… pdf=… out=./data/output
 10:14:53 INFO    extraction: Parsed PDF: 3 page(s) read (cap 3), 1 embedded image(s), 4120 text chars
 10:14:53 INFO    extraction: Calling gpt-5-mini (vision) — 1 text block + 1 image(s), effort=low
+10:14:58 INFO    extraction: Tokens [extraction]: 4120 in + 180 out = 4300 total
 10:14:58 INFO    agent: extract_invoice done — invoice=NBX-260126-0174 vendor=Northbridge… line_items=…
 10:14:58 INFO    notify: Wrote human summary -> data/output/outbound_email.txt
 10:14:58 INFO    notify: Wrote JSON payload -> data/output/outbound_payload.json
@@ -112,7 +94,22 @@ invoice-number fallback); text layer sent as cheap text tokens; only embedded im
 sent (no full-page renders); page cap of 3 (`PAGE_CAP`) and image cap of 4
 (`MAX_IMAGES`) in `config.py`; structured output to avoid reformatting retries;
 nano orchestrates while mini does the vision call; `max_turns=5`; extracted JSON
-never round-trips through the model.
+never round-trips through the model. Token usage is logged per model call
+(`Tokens [extraction]: … total`) — note the vision call runs through the raw OpenAI
+client inside the tool, so its spend is read from `response.usage` directly rather
+than the Agents SDK's run-level usage.
+
+## Tests
+
+Offline unit tests (the model call is mocked, so they cost nothing to run) cover the
+three decision branches around the business-critical invoice number: found on the
+first pass (no fallback), missing-with-images (fallback recovers it), and
+missing-without-images (warns, no fallback).
+
+```bash
+uv sync          # installs the dev group (pytest)
+uv run pytest
+```
 
 ## Layout
 
@@ -123,6 +120,7 @@ agent.py       Agent + the two @function_tool tools
 extraction.py  PyMuPDF parsing + the gpt-5-mini structured call + number fallback
 notify.py      Build summary + write the two output files
 models.py      Pydantic schemas + AppContext
+tests/         Offline pytest suite (mocked model) for the extraction branches
 data/input/    Sample Email.json + Invoice.pdf (test fixtures, committed)
 data/output/   Generated outbound_email.txt + outbound_payload.json (gitignored)
 ```

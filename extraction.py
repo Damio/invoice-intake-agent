@@ -43,6 +43,25 @@ def _client_singleton() -> OpenAI:
     return _client
 
 
+def _log_usage(label: str, response) -> None:
+    """Log token usage for one model call.
+
+    The vision extraction is made with the raw OpenAI client (inside a tool), so its
+    cost is NOT captured by the Agents SDK's run-level usage — we read response.usage
+    here directly. This is where the real spend shows up.
+    """
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return
+    logger.info(
+        "Tokens [%s]: %s in + %s out = %s total",
+        label,
+        getattr(usage, "input_tokens", "?"),
+        getattr(usage, "output_tokens", "?"),
+        getattr(usage, "total_tokens", "?"),
+    )
+
+
 def load_email(email_path: str) -> str:
     """Load the inbound email JSON and flatten it to a compact text block.
 
@@ -202,6 +221,7 @@ def reask_invoice_number(images: list[bytes]) -> str | None:
             # Same model, harder thinking — cheap on a tiny prompt, failure-path only.
             reasoning={"effort": FALLBACK_EFFORT},
         )
+        _log_usage("fallback", response)
         parsed = response.output_parsed
         return parsed.invoice_number if parsed else None
     except Exception:
@@ -251,6 +271,7 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
         # don't need expensive reasoning. Keeps tokens down.
         reasoning={"effort": EXTRACTION_EFFORT},
     )
+    _log_usage("extraction", response)
 
     data = response.output_parsed
     if data is None:
