@@ -110,7 +110,7 @@ Written to `./data/output/` (override with `--out`; contents are gitignored):
 One model call on the happy path (at most one extra on the failure path — the
 invoice-number fallback); text layer sent as cheap text tokens; only embedded images
 sent (no full-page renders); page cap of 3 (`PAGE_CAP`) and image cap of 4
-(`MAX_IMAGES`) in `extraction.py`; structured output to avoid reformatting retries;
+(`MAX_IMAGES`) in `config.py`; structured output to avoid reformatting retries;
 nano orchestrates while mini does the vision call; `max_turns=5`; extracted JSON
 never round-trips through the model.
 
@@ -118,7 +118,7 @@ never round-trips through the model.
 
 ```
 main.py        CLI entrypoint (flags, calls setup_logging)
-config.py      Central logging setup (setup_logging) + get_logger helper
+config.py      Tuning knobs (models, effort, caps, max_turns, output dir) + logging setup
 agent.py       Agent + the two @function_tool tools
 extraction.py  PyMuPDF parsing + the gpt-5-mini structured call + number fallback
 notify.py      Build summary + write the two output files
@@ -130,3 +130,5 @@ data/output/   Generated outbound_email.txt + outbound_payload.json (gitignored)
 ## Models
 
 Only `gpt-5-nano` (orchestrator) and `gpt-5-mini` (vision extraction) are used.
+Both — along with reasoning effort, page/image caps, `max_turns`, and the output
+directory — are defined in `config.py`, the single place to tune the run.

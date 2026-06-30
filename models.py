@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from config import DEFAULT_OUTPUT_DIR
+
 
 class LineItem(BaseModel):
     sku: str | None = None
@@ -59,6 +61,6 @@ class AppContext(BaseModel):
 
     email_path: str
     pdf_path: str
-    output_dir: str = "./data/output"  # where notify writes the two deliverables
+    output_dir: str = DEFAULT_OUTPUT_DIR  # where notify writes the two deliverables
     invoice: InvoiceData | None = None
     error: str | None = None  # set by extract_invoice on failure, read by notify

@@ -9,14 +9,13 @@ from __future__ import annotations
 import json
 import os
 
-from config import get_logger
+from config import DEFAULT_OUTPUT_DIR, get_logger
 from models import AppContext, InvoiceData
 
 logger = get_logger(__name__)
 
 OUTBOUND_TEXT = "outbound_email.txt"
 OUTBOUND_JSON = "outbound_payload.json"
-DEFAULT_OUTPUT_DIR = "./data/output"
 
 
 def _fmt(value) -> str:

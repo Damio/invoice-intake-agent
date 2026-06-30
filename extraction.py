@@ -21,22 +21,17 @@ import pymupdf  # pymupdf
 from openai import OpenAI
 from pydantic import BaseModel
 
-from config import get_logger
+from config import (
+    EXTRACTION_EFFORT,
+    EXTRACTION_MODEL,
+    FALLBACK_EFFORT,
+    MAX_IMAGES,
+    PAGE_CAP,
+    get_logger,
+)
 from models import InvoiceData
 
 logger = get_logger(__name__)
-
-# Only the first few pages are inspected. This is the answer to "what if it's
-# 50 pages?" -> bump this constant. One-line change.
-PAGE_CAP = 3
-
-# Cap how many embedded images we forward to the vision model, so a page full of
-# decorative icons can't balloon the image-token bill.
-MAX_IMAGES = 4
-
-# Only the two allowed models. mini is the stronger vision model; it does the one
-# image+text extraction pass.
-EXTRACTION_MODEL = "gpt-5-mini"
 
 _client: OpenAI | None = None
 
@@ -211,7 +206,7 @@ def reask_invoice_number(images: list[bytes]) -> str | None:
             input=[{"role": "user", "content": content}],
             text_format=_InvoiceNumberOnly,
             # bigger model. Same gpt-5-mini, harder thinking, failure-path only.
-            reasoning={"effort": "high"},
+            reasoning={"effort": FALLBACK_EFFORT},
         )
         parsed = response.output_parsed
         return parsed.invoice_number if parsed else None
@@ -248,9 +243,10 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
     content.extend(_image_blocks(images))
 
     logger.info(
-        "Calling %s (vision) — 1 text block + %d image(s), effort=low",
+        "Calling %s (vision) — 1 text block + %d image(s), effort=%s",
         EXTRACTION_MODEL,
         len(images),
+        EXTRACTION_EFFORT,
     )
     client = _client_singleton()
     response = client.responses.parse(
@@ -259,7 +255,7 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
         text_format=InvoiceData,
         # Low effort: extraction is grounded by the supplied text + image, so we
         # don't need expensive reasoning. Keeps tokens down.
-        reasoning={"effort": "low"},
+        reasoning={"effort": EXTRACTION_EFFORT},
     )
 
     data = response.output_parsed
@@ -276,8 +272,9 @@ def run_extraction(email_text: str, text_layer: str, images: list[bytes]) -> Inv
     if not data.invoice_number and images:
         logger.warning(
             "invoice_number missing from main pass — firing targeted fallback "
-            "(%s, effort=high, %d image(s))",
+            "(%s, effort=%s, %d image(s))",
             EXTRACTION_MODEL,
+            FALLBACK_EFFORT,
             len(images),
         )
         recovered = reask_invoice_number(images)

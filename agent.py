@@ -9,16 +9,12 @@ from __future__ import annotations
 from agents import Agent, ModelSettings, RunContextWrapper, function_tool
 from openai.types.shared import Reasoning
 
-from config import get_logger
+from config import ORCHESTRATOR_EFFORT, ORCHESTRATOR_MODEL, get_logger
 from extraction import load_email, parse_pdf, run_extraction
 from models import AppContext
 from notify import write_failure_notice, write_outputs
 
 logger = get_logger(__name__)
-
-# We can use nano here. since we are only sequencing two tool calls. If its
-# this isnt reliable, we can switch this one string to "gpt-5-mini".
-ORCHESTRATOR_MODEL = "gpt-5-nano"
 
 
 @function_tool
@@ -89,7 +85,7 @@ def build_agent() -> Agent[AppContext]:
         name="Invoice Intake",
         model=ORCHESTRATOR_MODEL,
         # Routing only. keep reasoning cost low.
-        model_settings=ModelSettings(reasoning=Reasoning(effort="low")),
+        model_settings=ModelSettings(reasoning=Reasoning(effort=ORCHESTRATOR_EFFORT)),
         instructions=(
             "You process exactly one invoice. "
             "Step 1: call extract_invoice. "

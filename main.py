@@ -15,7 +15,7 @@ import os
 from dotenv import load_dotenv
 
 from agent import build_agent
-from config import get_logger, setup_logging
+from config import DEFAULT_OUTPUT_DIR, MAX_TURNS, get_logger, setup_logging
 from extraction import derive_pdf_path
 from models import AppContext
 
@@ -36,8 +36,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--out",
-        default="./data/output",
-        help="Directory for output files (default: ./data/output)",
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"Directory for output files (default: {DEFAULT_OUTPUT_DIR})",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="Enable DEBUG logging."
@@ -77,7 +77,7 @@ def main() -> int:
         agent,
         "Process the invoice from the provided email and PDF.",
         context=AppContext(email_path=args.email, pdf_path=pdf_path, output_dir=args.out),
-        max_turns=5,
+        max_turns=MAX_TURNS,
     )
     logger.info("Run complete.")
     print(result.final_output)
