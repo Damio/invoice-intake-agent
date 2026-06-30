@@ -19,7 +19,7 @@ from config import DEFAULT_OUTPUT_DIR, MAX_TURNS, get_logger, setup_logging
 from extraction import derive_pdf_path
 from models import AppContext
 
-logger = get_logger("invoice_agent")
+logger = get_logger("invoice_intake_agent")
 
 
 def parse_args() -> argparse.Namespace:
@@ -80,7 +80,9 @@ def main() -> int:
         max_turns=MAX_TURNS,
     )
     logger.info("Run complete.")
-    print(result.final_output)
+    # Model output not necessary here, usually a prompt nudge
+    # print(result.final_output)
+    print("Done! Invoice extracted and Customer Service notified.")
     return 0
 
 

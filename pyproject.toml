@@ -1,5 +1,5 @@
 [project]
-name = "invoice-agent"
+name = "invoice-intake-agent"
 version = "0.1.0"
 description = "Invoice-intake agent: email + PDF -> structured data -> Customer Service notification"
 readme = "README.md"

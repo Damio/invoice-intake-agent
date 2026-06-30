@@ -90,9 +90,12 @@ def build_agent() -> Agent[AppContext]:
             "You process exactly one invoice. "
             "Step 1: call extract_invoice. "
             "Step 2: call notify_customer_service. "
-            "Then stop and report done. Call each tool at most once. "
+            "Call each tool at most once. "
             "If extract_invoice reports an error, STILL call notify_customer_service "
-            "so Customer Service is told about the failure, then stop."
+            "so Customer Service is told about the failure. "
+            "When both tools have run, reply with exactly one short sentence stating "
+            "what was done (e.g. 'Done — invoice extracted and Customer Service notified.'). "
+            "Do NOT offer further help, ask questions, or suggest next steps."
         ),
         tools=[extract_invoice, notify_customer_service],
     )

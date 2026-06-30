@@ -88,7 +88,7 @@ attachment by name). Flags:
 Progress is logged to the console, e.g.:
 
 ```
-10:14:53 INFO    invoice_agent: Starting invoice intake — email=… pdf=… out=./data/output
+10:14:53 INFO    invoice_intake_agent: Starting invoice intake — email=… pdf=… out=./data/output
 10:14:53 INFO    extraction: Parsed PDF: 3 page(s) read (cap 3), 1 embedded image(s), 4120 text chars
 10:14:53 INFO    extraction: Calling gpt-5-mini (vision) — 1 text block + 1 image(s), effort=low
 10:14:58 INFO    agent: extract_invoice done — invoice=NBX-260126-0174 vendor=Northbridge… line_items=…

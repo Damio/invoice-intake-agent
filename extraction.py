@@ -17,7 +17,7 @@ import base64
 import json
 import os
 
-import pymupdf  # pymupdf
+import pymupdf
 from openai import OpenAI
 from pydantic import BaseModel
 
@@ -87,11 +87,8 @@ def derive_pdf_path(email_path: str) -> str:
     resolve it as a sibling file next to the email JSON. Falls back to the email's
     own directory.
     """
-    try:
-        with open(email_path, "r", encoding="utf-8") as fh:
-            raw = json.load(fh)
-    except (OSError, json.JSONDecodeError):
-        raise
+    with open(email_path, "r", encoding="utf-8") as fh:
+        raw = json.load(fh)
 
     msg = raw.get("Message", raw)
     attachments = msg.get("Attachments", []) or []
@@ -140,12 +137,9 @@ def parse_pdf(pdf_path: str) -> tuple[str, list[bytes]]:
                 try:
                     pix = pymupdf.Pixmap(doc, xref)
                     # Normalize to RGB PNG (drop alpha / CMYK the API can't read).
-                    if pix.n - pix.alpha >= 4:  # CMYK or similar
-                        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
-                    elif pix.alpha:
+                    if pix.alpha or pix.n - pix.alpha >= 4:
                         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                     images.append(pix.tobytes("png"))
-                    pix = None
                 except Exception:
                     # A single unreadable image must not sink the whole extraction.
                     continue
@@ -205,7 +199,7 @@ def reask_invoice_number(images: list[bytes]) -> str | None:
             model=EXTRACTION_MODEL,
             input=[{"role": "user", "content": content}],
             text_format=_InvoiceNumberOnly,
-            # bigger model. Same gpt-5-mini, harder thinking, failure-path only.
+            # Same model, harder thinking — cheap on a tiny prompt, failure-path only.
             reasoning={"effort": FALLBACK_EFFORT},
         )
         parsed = response.output_parsed
